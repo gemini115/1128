@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>iPad 串連 MyViewBoard & ClassSwift 教室應用</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif;background:#0f172a;color:#f8fafc;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#bg{z-index:0}
+#fx{z-index:50;pointer-events:none}
+#bar{position:fixed;top:0;left:0;height:5px;background:linear-gradient(90deg,#38bdf8,#f472b6);width:0;transition:width .5s;z-index:60}
+.score{position:fixed;top:16px;right:20px;z-index:60;background:rgba(0,0,0,.4);padding:6px 16px;border-radius:999px;font-weight:700;color:#fde68a}
+.slide{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:7vh 8vw 110px;text-align:center;opacity:0;transform:translateX(70px) scale(.97);transition:opacity .6s,transform .7s cubic-bezier(.2,.8,.2,1);pointer-events:none;z-index:1}
+.slide.active{opacity:1;transform:none;pointer-events:auto}
+h1{font-size:clamp(2.2rem,5.5vw,4.6rem);line-height:1.25;background:linear-gradient(90deg,#38bdf8,#a78bfa,#f472b6,#38bdf8);background-size:300% auto;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 5s linear infinite}
+@keyframes shine{to{background-position:300% center}}
+h2{font-size:clamp(1.7rem,3.6vw,2.8rem);color:#7dd3fc;margin-bottom:1.4rem}
+h3{font-size:1.3rem;margin-bottom:8px;color:#fde68a}
+p{font-size:clamp(1rem,1.9vw,1.4rem);line-height:1.8;color:#e2e8f0}
+.reveal{opacity:0;transform:translateY(28px);transition:opacity .6s ease var(--d,0s),transform .6s ease var(--d,0s)}
+.slide.active .reveal{opacity:1;transform:none}
+.glass{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:22px;backdrop-filter:blur(10px);padding:22px 26px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px;width:100%;max-width:1100px;perspective:900px}
+.tilt{transition:transform .4s ease}
+.tilt:hover{transform:rotateX(6deg) rotateY(-6deg) translateY(-6px)}
+.tag{display:inline-block;padding:4px 14px;border-radius:999px;background:#38bdf8;color:#0f172a;font-weight:700;font-size:.95rem;margin-bottom:10px}
+.big{font-size:clamp(1.3rem,2.6vw,2rem);font-weight:700;color:#fde68a}
+.float{animation:float 3.5s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-14px)}}
+.steps{display:flex;flex-wrap:wrap;gap:18px;justify-content:center;max-width:1100px}
+.step{width:220px}
+.num{width:66px;height:66px;margin:0 auto 10px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.7rem;font-weight:700;background:linear-gradient(135deg,#38bdf8,#a78bfa);animation:pulse 2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(56,189,248,.6)}70%{box-shadow:0 0 0 18px rgba(56,189,248,0)}100%{box-shadow:0 0 0 0 rgba(56,189,248,0)}}
+.quiz{width:100%;max-width:880px;text-align:left;margin-bottom:22px}
+.quiz h3{color:#fff;font-size:1.2rem}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.opt{padding:12px 16px;border-radius:14px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.06);color:#fff;font:inherit;font-size:1rem;cursor:pointer;text-align:left;transition:transform .2s,background .3s}
+.opt:hover{transform:scale(1.02);background:rgba(255,255,255,.18)}
+.opt.correct{background:#16a34a;border-color:#4ade80;animation:pop .5s}
+.opt.wrong{background:#dc2626;border-color:#f87171;animation:shake .5s}
+@keyframes pop{50%{transform:scale(1.07)}}
+@keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+.fb{min-height:1.8em;margin-top:8px;font-weight:700;opacity:0;transform:translateY(8px);transition:.4s}
+.fb.show{opacity:1;transform:none}
+.good{color:#4ade80}.bad{color:#fca5a5}
+nav{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;z-index:60}
+nav button,.btn{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.3);padding:9px 18px;border-radius:999px;cursor:pointer;font:inherit;font-size:1rem;transition:background .3s}
+nav button:hover,.btn:hover{background:rgba(255,255,255,.28)}
+#dots{display:flex;gap:8px}
+.dot{width:10px;height:10px;border-radius:6px;background:rgba(255,255,255,.3);cursor:pointer;transition:.4s}
+.dot.on{width:28px;background:#38bdf8}
+@media (max-width:700px){.opts{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<canvas id="fx"></canvas>
+<div id="bar"></div>
+<div class="score">🏆 互動得分 <span id="sc">0</span> / 4</div>
+
+<main>
+<!-- 1 封面 -->
+<section class="slide active">
+  <span class="tag reveal">教師研習 ｜ 數位教學</span>
+  <h1 class="reveal" style="--d:.15s">iPad 串連 MyViewBoard<br>&amp; ClassSwift 教室應用</h1>
+  <p class="reveal" style="--d:.35s">讓白板與課堂互動無縫接軌，把「不會」變成「會用」！</p>
+  <div class="big float reveal" style="--d:.5s;font-size:3rem">📱 ➜ 🖥️ ➜ 🎯</div>
+  <p class="reveal" style="--d:.6s;font-size:1rem">點擊畫面任何地方會放煙火 🎆 ｜ 使用 ← → 鍵或滑動換頁</p>
+</section>
+
+<!-- 2 場次 -->
+<section class="slide">
+  <h2 class="reveal">📅 研習場次一覽</h2>
+  <div class="grid">
+    <div class="glass tilt reveal" style="--d:.1s"><span class="tag">場次一</span><p><b>12/11（五）</b></p><p>低年級</p><p>14:00–16:00</p><p>📍 1–4 教室</p></div>
+    <div class="glass tilt reveal" style="--d:.25s"><span class="tag">場次二</span><p><b>12/16（三）</b></p><p>高年級</p><p>14:00–16:00</p><p>📍 5–8 教室</p></div>
+    <div class="glass tilt reveal" style="--d:.4s"><span class="tag">場次三</span><p><b>12/18（五）</b></p><p>中年級</p><p>14:00–16:00</p><p>📍 4–6 教室</p></div>
+  </div>
+  <div class="glass reveal" style="--d:.6s;margin-top:26px;max-width:900px"><p>💡 導師跟科任老師盡量依規劃及任教科目多的年級時段參加。</p></div>
+</section>
+
+<!-- 3 學習目標 -->
+<section class="slide">
+  <h2 class="reveal">🎯 本次學習目標</h2>
+  <div class="grid" style="max-width:900px">
+    <div class="glass tilt reveal" style="--d:.1s"><div style="font-size:2.4rem">🔗</div><p><b>1 串連</b><br>完成 iPad 與教室設備連線</p></div>
+    <div class="glass tilt reveal" style="--d:.2s"><div style="font-size:2.4rem">✍️</div><p><b>2 白板</b><br>操作 MyViewBoard 書寫與標註</p></div>
+    <div class="glass tilt reveal" style="--d:.3s"><div style="font-size:2.4rem">🎮</div><p><b>3 互動</b><br>用 ClassSwift 設計即時問答</p></div>
+    <div class="glass tilt reveal" style="--d:.4s"><div style="font-size:2.4rem">💬</div><p><b>4 回饋</b><br>用即時數據調整教學節奏</p></div>
+  </div>
+</section>
+
+<!-- 4 MyViewBoard -->
+<section class="slide">
+  <span class="tag reveal">Part 1</span>
+  <h2 class="reveal">🖊️ 認識 MyViewBoard 電子白板</h2>
+  <div class="grid" style="max-width:1000px">
+    <div class="glass tilt reveal" style="--d:.1s"><h3>書寫與標註</h3><p>iPad 直接書寫、圈畫重點，板書不再擦到手痠</p></div>
+    <div class="glass tilt reveal" style="--d:.25s"><h3>畫面串連</h3><p>平板畫面投影到大螢幕，學生作品一鍵分享</p></div>
+    <div class="glass tilt reveal" style="--d:.4s"><h3>保存與回顧</h3><p>課堂筆記可留存，下一節課直接接續上課</p></div>
+  </div>
+  <p class="reveal" style="--d:.55s;margin-top:22px;font-size:1rem">※ 實際功能與操作請以軟體版本與校內設定為準。</p>
+</section>
+
+<!-- 5 ClassSwift -->
+<section class="slide">
+  <span class="tag reveal">Part 2</span>
+  <h2 class="reveal">🎮 認識 ClassSwift 課堂互動</h2>
+  <div class="grid" style="max-width:1000px">
+    <div class="glass tilt reveal" style="--d:.1s"><h3>⚡ 即時搶答</h3><p>學生用行動裝置作答，答對立即看見排名變化</p></div>
+    <div class="glass tilt reveal" style="--d:.25s"><h3>📊 投票問卷</h3><p>一鍵收集全班想法，理解程度一目了然</p></div>
+    <div class="glass tilt reveal" style="--d:.4s"><h3>🏅 即時回饋</h3><p>作答統計即時呈現，哪裡要再講一次馬上知道</p></div>
+  </div>
+  <p class="reveal" style="--d:.55s;margin-top:22px;font-size:1rem">※ 實際功能與操作請以平台說明為準。</p>
+</section>
+
+<!-- 6 連線步驟 -->
+<section class="slide">
+  <span class="tag reveal">Part 3</span>
+  <h2 class="reveal">🔌 四步驟完成串連</h2>
+  <div class="steps">
+    <div class="step reveal" style="--d:.1s"><div class="num">1</div><p><b>確認網路</b><br>iPad 與教室電腦、投影機連同一網路</p></div>
+    <div class="step reveal" style="--d:.25s"><div class="num">2</div><p><b>開啟白板</b><br>安裝並登入 MyViewBoard</p></div>
+    <div class="step reveal" style="--d:.4s"><div class="num">3</div><p><b>建立活動</b><br>在 ClassSwift 建立課程與題目</p></div>
+    <div class="step reveal" style="--d:.55s"><div class="num">4</div><p><b>學生加入</b><br>輸入班級代碼或掃描 QR Code</p></div>
+  </div>
+  <p class="reveal" style="--d:.7s;margin-top:20px;font-size:1rem">💡 上課前先試跑一次，臨場就不慌！</p>
+</section>
+
+<!-- 7 教室應用情境 -->
+<section class="slide">
+  <h2 class="reveal">🏫 教室應用情境</h2>
+  <div class="grid" style="max-width:1100px">
+    <div class="glass tilt reveal" style="--d:.1s"><span class="tag">低年級</span><p>🧩 拖曳配對注音與圖卡<br>🎈 氣球搶答，像玩遊戲一樣學</p></div>
+    <div class="glass tilt reveal" style="--d:.25s"><span class="tag">中年級</span><p>🗳️ 即時投票做課堂決策<br>👥 小組白板共同標註</p></div>
+    <div class="glass tilt reveal" style="--d:.4s"><span class="tag">高年級</span><p>📈 圖表標註與數據解讀<br>⏱️ 限時搶答後分析錯題</p></div>
+  </div>
+  <p class="reveal" style="--d:.55s;margin-top:20px">生活連結：就像追劇會看彈幕，即時回饋讓學生更願意參與！</p>
+</section>
+
+<!-- 8 互動題 Ⅰ -->
+<section class="slide">
+  <h2 class="reveal">🧠 互動挑戰 Ⅰ</h2>
+  <div class="quiz reveal" style="--d:.15s" data-exp="導師與科任老師應依規劃及任教科目多的年級時段參加。">
+    <h3>Q1 依研習說明，導師跟科任老師應如何選擇場次？</h3>
+    <div class="opts">
+      <button class="opt" data-ok="0">A. 隨便選一場就好</button>
+      <button class="opt" data-ok="1">B. 依規劃及任教科目多的年級時段參加</button>
+      <button class="opt" data-ok="0">C. 只要同事去就可以</button>
+      <button class="opt" data-ok="0">D. 研習場次不用考慮</button>
+    </div>
+    <div class="fb"></div>
+  </div>
+  <div class="quiz reveal" style="--d:.3s" data-exp="連線前先確認同一網路，是最常見也最有效的第一步。">
+    <h3>Q2 上課前要串連 iPad，下列哪一項最應該先做？</h3>
+    <div class="opts">
+      <button class="opt" data-ok="1">A. 確認 iPad 與教室設備在同一網路</button>
+      <button class="opt" data-ok="0">B. 關掉所有裝置直接上課</button>
+      <button class="opt" data-ok="0">C. 不用測試，臨場再說</button>
+      <button class="opt" data-ok="0">D. 只要 iPad 有電就好</button>
+    </div>
+    <div class="fb"></div>
+  </div>
+</section>
+
+<!-- 9 互動題 Ⅱ -->
+<section class="slide">
+  <h2 class="reveal">🔥 互動挑戰 Ⅱ</h2>
+  <div class="quiz reveal" style="--d:.15s" data-exp="這類工具的核心，就是讓學生即時作答並立刻得到回饋。">
+    <h3>Q3 判斷題：課堂互動工具（如 ClassSwift）能讓學生即時作答並獲得回饋。</h3>
+    <div class="opts">
+      <button class="opt" data-ok="1">⭕ 正確</button>
+      <button class="opt" data-ok="0">❌ 錯誤</button>
+    </div>
+    <div class="fb"></div>
+  </div>
+  <div class="quiz reveal" style="--d:.3s" data-exp="先檢查網路與裝置連線狀態，多數問題都能快速排除。">
+    <h3>Q4 教學途中連線失敗，最合適的第一步是？</h3>
+    <div class="opts">
+      <button class="opt" data-ok="0">A. 直接放棄這個活動</button>
+      <button class="opt" data-ok="1">B. 檢查網路與裝置，並重新連線</button>
+      <button class="opt" data-ok="0">C. 請學生換座位</button>
+      <button class="opt" data-ok="0">D. 先跳過不管，之後再說</button>
+    </div>
+    <div class="fb"></div>
+  </div>
+</section>
+
+<!-- 10 總結 -->
+<section class="slide">
+  <h2 class="reveal">🎉 總結與感謝</h2>
+  <p class="reveal big" style="--d:.15s;font-size:clamp(1.8rem,4vw,3rem)">不怕您不會，只怕您不來！</p>
+  <div class="glass reveal" style="--d:.3s;margin-top:24px">
+    <p>本次互動得分：<span class="big" id="final">0</span> / 4</p>
+    <p id="msg">答題完成就是最棒的開始！</p>
+  </div>
+  <p class="reveal" style="--d:.45s;margin-top:22px">再次感謝大家的熱情參與 ^_^</p>
+  <button class="btn reveal" style="--d:.6s;margin-top:18px" onclick="location.reload()">🔄 重新開始</button>
+</section>
+</main>
+
+<nav>
+  <button id="prev">‹ 上一頁</button>
+  <div id="dots"></div>
+  <button id="next">下一頁 ›</button>
+</nav>
+
+<script>
+const slides=[...document.querySelectorAll('.slide')];
+const dotsBox=document.getElementById('dots');
+slides.forEach((_,i)=>{const d=document.createElement('div');d.className='dot';d.onclick=()=>go(i);dotsBox.appendChild(d)});
+const dots=[...dotsBox.children];
+let idx=0,score=0;
+
+function update(){
+  dots.forEach((d,i)=>d.classList.toggle('on',i===idx));
+  document.getElementById('bar').style.width=((idx+1)/slides.length*100)+'%';
+  document.getElementById('prev').style.visibility=idx?'visible':'hidden';
+  document.getElementById('next').style.visibility=idx<slides.length-1?'visible':'hidden';
+  document.getElementById('final').textContent=score;
+  document.getElementById('msg').textContent=score===4?'全部答對，你就是 iPad 教學達人 🏆':score>=2?'很棒！再複習一次就能滿分 💪':'沒關係，練習就會進步，下次一定更好！';
+}
+function go(n){
+  if(n<0||n>=slides.length||n===idx)return;
+  slides[idx].classList.remove('active');
+  idx=n;
+  slides[idx].classList.add('active');
+  update();
+}
+document.getElementById('prev').onclick=()=>go(idx-1);
+document.getElementById('next').onclick=()=>go(idx+1);
+document.addEventListener('keydown',e=>{
+  if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();go(idx+1)}
+  if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();go(idx-1)}
+});
+let sx=0;
+document.addEventListener('touchstart',e=>sx=e.touches[0].clientX,{passive:true});
+document.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-sx;if(Math.abs(dx)>50)go(dx<0?idx+1:idx-1)});
+
+// 題目互動回饋
+document.querySelectorAll('.quiz').forEach(q=>{
+  q.querySelectorAll('.opt').forEach(btn=>btn.addEventListener('click',e=>{
+    if(q.dataset.done)return;
+    q.dataset.done='1';
+    const ok=btn.dataset.ok==='1';
+    btn.classList.add(ok?'correct':'wrong');
+    q.querySelectorAll('.opt[data-ok="1"]').forEach(b=>b.classList.add('correct'));
+    const fb=q.querySelector('.fb');
+    fb.textContent=(ok?'🎉 答對了！':'😅 再想想喔！')+q.dataset.exp;
+    fb.className='fb show '+(ok?'good':'bad');
+    if(ok){score++;document.getElementById('sc').textContent=score;update();}
+    burst(e.clientX,e.clientY);
+    if(ok)setTimeout(()=>burst(innerWidth/2,innerHeight/3),200);
+  }));
+});
+
+// 背景粒子網路
+const bg=document.getElementById('bg'),bc=bg.getContext('2d');
+const fx=document.getElementById('fx'),fc=fx.getContext('2d');
+let W,H,stars=[],parts=[];
+function resize(){
+  W=bg.width=fx.width=innerWidth;H=bg.height=fx.height=innerHeight;
+  stars=Array.from({length:70},()=>({x:Math.random()*W,y:Math.random()*H,vx:(Math.random()-.5)*.4,vy:(Math.random()-.5)*.4}));
+}
+addEventListener('resize',resize);resize();
+function bgLoop(){
+  bc.clearRect(0,0,W,H);
+  for(const s of stars){
+    s.x+=s.vx;s.y+=s.vy;
+    if(s.x<0||s.x>W)s.vx*=-1;
+    if(s.y<0||s.y>H)s.vy*=-1;
+    bc.beginPath();bc.arc(s.x,s.y,2,0,7);bc.fillStyle='rgba(125,211,252,.7)';bc.fill();
+  }
+  for(let i=0;i<stars.length;i++)for(let j=i+1;j<stars.length;j++){
+    const a=stars[i],b=stars[j],d=Math.hypot(a.x-b.x,a.y-b.y);
+    if(d<120){bc.strokeStyle=`rgba(167,139,250,${.25*(1-d/120)})`;bc.beginPath();bc.moveTo(a.x,a.y);bc.lineTo(b.x,b.y);bc.stroke();}
+  }
+  requestAnimationFrame(bgLoop);
+}
+bgLoop();
+
+// 煙火／彩帶特效
+function burst(x,y){
+  for(let i=0;i<70;i++)parts.push({x,y,vx:(Math.random()-.5)*14,vy:(Math.random()-1)*13,life:110,c:`hsl(${Math.random()*360},90%,65%)`,s:5+Math.random()*5});
+}
+function fxLoop(){
+  fc.clearRect(0,0,W,H);
+  parts=parts.filter(p=>p.life>0);
+  for(const p of parts){
+    p.vy+=.3;p.x+=p.vx;p.y+=p.vy;p.vx*=.985;p.life--;
+    fc.globalAlpha=Math.min(1,p.life/35);fc.fillStyle=p.c;fc.fillRect(p.x,p.y,p.s,p.s*.5);
+  }
+  fc.globalAlpha=1;
+  requestAnimationFrame(fxLoop);
+}
+fxLoop();
+document.addEventListener('click',e=>{if(!e.target.closest('button'))burst(e.clientX,e.clientY)});
+
+update();
+</script>
+</body>
+</html>
